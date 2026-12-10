@@ -133,3 +133,63 @@ def test_database_errors_are_mapped(app, client):
     res = client.patch("/api/v1/profiles/me", json={"city": "X"})
     assert res.status_code == 403
     assert res.json()["error"]["code"] == "FORBIDDEN"
+
+
+def test_delete_account_delegates_and_requires_no_open_requests(app, client):
+    from types import SimpleNamespace
+    from app.core.exceptions import ConflictError
+
+    class FakeTable:
+        def __init__(self, rows):
+            self._rows = rows
+            self._deleted = False
+
+        def select(self, *_a): return self
+        def eq(self, *_a): return self
+        def in_(self, *_a): return self
+        def limit(self, *_a): return self
+        def delete(self):
+            self._deleted = True
+            return self
+        def execute(self):
+            return SimpleNamespace(data=[] if self._deleted else self._rows)
+
+    class FakeAdmin:
+        def __init__(self, reqs):
+            self.deleted_users = []
+            self._reqs = reqs
+            self.storage = SimpleNamespace(from_=lambda _b: SimpleNamespace(remove=lambda _p: None))
+            self.auth = SimpleNamespace(admin=SimpleNamespace(delete_user=lambda uid: self.deleted_users.append(uid)))
+
+        def table(self, name):
+            if name == "collection_requests":
+                return FakeTable(self._reqs)
+            return FakeTable([])
+
+    repo = FakeProfileRepo()
+    svc = ProfileService(repo)
+
+    # Blocked when an open request exists
+    blocked_adm = FakeAdmin([{"request_id": "r1", "request_status": "pending"}])
+    try:
+        svc.delete_account(USER_ID, adm=blocked_adm)
+        assert False, "expected ConflictError"
+    except ConflictError:
+        pass
+    assert blocked_adm.deleted_users == []
+
+    # Succeeds when no open requests exist
+    ok_adm = FakeAdmin([{"request_id": "r2", "request_status": "completed"}])
+    svc.delete_account(USER_ID, adm=ok_adm)
+    assert ok_adm.deleted_users == [USER_ID]
+
+    # Route returns 200 envelope
+    class FakeDeleteSvc(ProfileService):
+        def delete_account(self, user_id, adm=None):
+            return None
+
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(USER_ID, "u@x.test", "token")
+    app.dependency_overrides[get_profile_service] = lambda: FakeDeleteSvc(repo)
+    res = client.delete("/api/v1/profiles/me")
+    assert res.status_code == 200
+    assert res.json()["message"] == "Account deleted"

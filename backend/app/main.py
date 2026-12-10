@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import health, listings, profiles
+from app.api.routes import admin, analytics, auth, health, intelligence, listings, partners, profiles, requests
 from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
 from app.integrations.supabase.client import close_shared_http
@@ -56,8 +56,14 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)  # /health (no prefix, for load balancers)
     app.include_router(health.router, prefix=settings.api_prefix)
+    app.include_router(auth.router, prefix=settings.api_prefix)
     app.include_router(profiles.router, prefix=settings.api_prefix)
     app.include_router(listings.router, prefix=settings.api_prefix)
+    app.include_router(partners.router, prefix=settings.api_prefix)
+    app.include_router(requests.router, prefix=settings.api_prefix)
+    app.include_router(intelligence.router, prefix=settings.api_prefix)
+    app.include_router(analytics.router, prefix=settings.api_prefix)
+    app.include_router(admin.router, prefix=settings.api_prefix)
     return app
 
 

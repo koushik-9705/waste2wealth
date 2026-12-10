@@ -62,6 +62,10 @@ class ListingUpdate(BaseModel):
 class ListingOut(BaseModel):
     listing_id: str
     owner_id: str
+    owner_name: str | None = None
+    owner_organization: str | None = None
+    owner_city: str | None = None
+    owner_phone: str | None = None
     waste_category: WasteCategory
     material_name: str
     description: str | None = None
@@ -86,6 +90,16 @@ class ListingFilters(BaseModel):
     status: ListingStatus | None = None
     min_quantity: Decimal | None = Field(default=None, ge=0)
     max_quantity: Decimal | None = Field(default=None, ge=0)
+    min_price: Decimal | None = Field(default=None, ge=0)
+    max_price: Decimal | None = Field(default=None, ge=0)
+    exclude_mine: bool = False
     sort_by: SortField = "newest"
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=20, ge=1, le=MAX_PAGE_SIZE)
+
+
+class ListingReportIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    reason: str = Field(min_length=3, max_length=200)
+    details: str | None = Field(default=None, max_length=1000)

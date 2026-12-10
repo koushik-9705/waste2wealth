@@ -1,44 +1,120 @@
+import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
+import { api } from "../lib/api";
+import type { PublicStats } from "../lib/types";
 import { Icon } from "../components/Icon";
-import { landingStats, partners } from "../lib/demo";
 import { isPreview } from "../lib/preview";
 
 const STEPS = [
-  { n: 1, title: "List Your Waste", text: "Share what you have" },
-  { n: 2, title: "Find Matches", text: "Connect with buyers" },
-  { n: 3, title: "Request Collection", text: "Schedule pickup" },
-  { n: 4, title: "Create Impact", text: "Build a greener planet" },
+  { n: 1, title: "List Your Material", text: "Post quantity, condition, photos, and expected price in under 2 minutes." },
+  { n: 2, title: "Smart Matching & AI", text: "Match with compatible recyclers and get AI reuse & prep insights." },
+  { n: 3, title: "Schedule Pickup", text: "Verify partner offers, lock a pickup slot, and exchange contacts safely." },
+  { n: 4, title: "Track Impact", text: "Confirm collection completion and measure kg diverted & CO₂ saved." },
 ];
 
-const CATEGORIES = [
-  { name: "Agricultural residue", text: "Paddy straw, rice husk, coconut coir, bagasse", icon: "leaf" as const },
-  { name: "E-waste", text: "Laptops, phones, circuit boards, printers", icon: "box" as const },
-  { name: "Plastic & paper", text: "Bottles, cardboard, packaging", icon: "recycle" as const },
+const AUDIENCE = [
+  {
+    name: "Farmers & FPOs",
+    text: "Monetize paddy straw, rice husk, coconut coir, and sugarcane bagasse instead of burning residue.",
+    icon: "leaf" as const,
+  },
+  {
+    name: "E-Waste Generators",
+    text: "Route discarded laptops, mobile phones, circuit boards, and printers to authorized dismantlers.",
+    icon: "box" as const,
+  },
+  {
+    name: "Recyclers & Processors",
+    text: "Discover steady feedstock nearby, submit verification documents, and manage collection requests.",
+    icon: "handshake" as const,
+  },
+];
+
+const PLATFORM_PILLARS = [
+  {
+    title: "AI Reuse & Valorization Advisor",
+    text: "Instant preparation tips and high-value reuse pathways powered by domain knowledge and LLMs.",
+    icon: "sparkles" as const,
+  },
+  {
+    title: "Deterministic Geo-Material Matching",
+    text: "Scores partners across material compatibility, normalized quantity ranges, location, and verification.",
+    icon: "analytics" as const,
+  },
+  {
+    title: "Verified Chain of Custody",
+    text: "Admin-verified recycling partners, private document storage, and full status history on every pickup.",
+    icon: "shield" as const,
+  },
 ];
 
 export function HomePage() {
   const { session, loading } = useAuth();
+  const [stats, setStats] = useState<PublicStats | null>(null);
+
+  useEffect(() => {
+    api.getPublicStats().then(setStats).catch(() => {});
+  }, []);
+
   if (loading) return <div className="page-center muted">Loading…</div>;
   if (session && !isPreview) return <Navigate to="/dashboard" replace />;
+
+  const strip = [
+    {
+      value: stats && stats.active_listings > 0 ? `${stats.active_listings}` : "Live",
+      label: "Active Listings",
+      icon: "leaf" as const,
+    },
+    {
+      value: stats && stats.recycled_kg > 0 ? `${stats.recycled_kg} kg` : "Agri + E-Waste",
+      label: stats && stats.recycled_kg > 0 ? "Waste Recycled" : "Supported Streams",
+      icon: "recycle" as const,
+    },
+    {
+      value: stats && stats.verified_partners > 0 ? `${stats.verified_partners}` : "Verified",
+      label: stats && stats.verified_partners > 0 ? "Verified Partners" : "Partner Onboarding",
+      icon: "handshake" as const,
+    },
+    {
+      value: stats && stats.cities_covered > 0 ? `${stats.cities_covered}` : "Pan-India",
+      label: "Cities Active",
+      icon: "globe" as const,
+    },
+  ];
 
   return (
     <>
       <section className="hero">
         <div className="hero-copy">
+          <span className="hero-pill">
+            <Icon name="sparkles" size={14} /> AI-Assisted Circular Economy Marketplace
+          </span>
           <h1>Turn Waste<br /><span>Into Wealth</span></h1>
           <p className="hero-tag">Connect. Recycle. Grow a Greener Tomorrow.</p>
-          <p className="hero-lead">A smart marketplace to buy, sell and recycle agricultural and industrial waste.</p>
+          <p className="hero-lead">
+            The B2B &amp; farm-to-recycler platform helping agricultural producers and organizations turn residue and
+            e-waste into verified revenue.
+          </p>
           <div className="hero-actions">
-            <Link to="/signup" className="btn btn-primary btn-lg">Explore Marketplace <Icon name="arrowRight" size={18} /></Link>
-            <a href="#how" className="btn btn-outline btn-lg"><Icon name="play" size={18} /> Watch Demo</a>
+            <Link to="/signup" className="btn btn-primary btn-lg">
+              Start Trading Free <Icon name="arrowRight" size={18} />
+            </Link>
+            <a href="#how" className="btn btn-outline btn-lg">
+              <Icon name="play" size={18} /> See How It Works
+            </a>
+          </div>
+          <div className="hero-trust muted small">
+            <span><Icon name="shield" size={14} /> Admin-verified recyclers</span>
+            <span><Icon name="check" size={14} /> Free to list</span>
+            <span><Icon name="truck" size={14} /> End-to-end pickup tracking</span>
           </div>
         </div>
         <HeroArt />
       </section>
 
-      <section className="stats-strip" aria-label="Platform numbers">
-        {landingStats.map((s) => (
+      <section className="stats-strip" aria-label="Platform metrics">
+        {strip.map((s) => (
           <div key={s.label} className="strip-item">
             <Icon name={s.icon} size={30} />
             <div><strong>{s.value}</strong><span>{s.label}</span></div>
@@ -47,8 +123,8 @@ export function HomePage() {
       </section>
 
       <section className="how" id="how">
-        <h2>How It Works?</h2>
-        <p className="muted">A simple 4-step process to create a circular economy</p>
+        <h2>How Waste2Wealth Works</h2>
+        <p className="muted">Four structured steps from listing to verified recovery</p>
         <div className="how-steps">
           {STEPS.map((s, i) => (
             <div key={s.n} className="how-step">
@@ -61,10 +137,23 @@ export function HomePage() {
         </div>
       </section>
 
-      <section className="landing-section" id="marketplace">
-        <h2>What you can list</h2>
+      <section className="landing-section" id="platform">
+        <h2>Built for Real Circular Operations</h2>
         <div className="cat-grid">
-          {CATEGORIES.map((c) => (
+          {PLATFORM_PILLARS.map((p) => (
+            <div key={p.title} className="card cat-card">
+              <span className="stat-icon"><Icon name={p.icon} size={24} /></span>
+              <strong>{p.title}</strong>
+              <p className="muted small">{p.text}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="landing-section" id="marketplace">
+        <h2>Who Uses Waste2Wealth</h2>
+        <div className="cat-grid">
+          {AUDIENCE.map((c) => (
             <div key={c.name} className="card cat-card">
               <span className="stat-icon"><Icon name={c.icon} size={24} /></span>
               <strong>{c.name}</strong>
@@ -75,20 +164,33 @@ export function HomePage() {
       </section>
 
       <section className="landing-section" id="partners">
-        <h2>Trusted recycling partners</h2>
-        <div className="cat-grid">
-          {partners.slice(0, 3).map((p) => (
-            <div key={p.id} className="card cat-card">
-              <strong>{p.name} {p.verified && <Icon name="shield" size={16} className="verified-ic" />}</strong>
-              <p className="muted small">{p.tagline}</p>
-              <span className="small"><Icon name="pin" size={14} /> {p.location}</span>
+        <h2>Verified Recycling Network</h2>
+        {(stats?.featured_partners ?? []).length > 0 ? (
+          <div className="cat-grid">
+            {stats!.featured_partners.slice(0, 3).map((p) => (
+              <div key={p.partner_id} className="card cat-card">
+                <strong>{p.organization_name} <Icon name="shield" size={16} className="verified-ic" /></strong>
+                <p className="muted small">{p.description || p.partner_type.replace("_", " ")}</p>
+                <span className="small"><Icon name="pin" size={14} /> {p.city}, {p.state}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="card panel partner-cta-card">
+            <div>
+              <h3>Are you a recycler, refurbisher, or biomass processor?</h3>
+              <p className="muted small">
+                Create an account and complete partner onboarding in minutes to receive smart listing matches and
+                submit pickup requests.
+              </p>
             </div>
-          ))}
-        </div>
+            <Link to="/signup" className="btn btn-outline">Join as a Partner</Link>
+          </div>
+        )}
         <div className="cta-band">
           <div>
-            <h3>Ready to turn your waste into wealth?</h3>
-            <p>Create a free account and post your first listing in under 2 minutes.</p>
+            <h3>Ready to turn agricultural &amp; e-waste into value?</h3>
+            <p>Create your free account and publish your first listing or partner profile today.</p>
           </div>
           <Link to="/signup" className="btn btn-light btn-lg">Get Started</Link>
         </div>

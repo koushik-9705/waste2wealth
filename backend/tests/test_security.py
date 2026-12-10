@@ -41,6 +41,12 @@ def test_valid_token():
     assert claims.email == "user@example.com"
 
 
+def test_slight_clock_skew_nbf_accepted():
+    now = int(time.time())
+    claims = verify_access_token(make_token(nbf=now + 10, iat=now + 10), FakeJwks())
+    assert claims.user_id == "11111111-1111-1111-1111-111111111111"
+
+
 @pytest.mark.parametrize(
     "token_kwargs, label",
     [

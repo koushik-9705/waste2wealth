@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { ListingInput, Unit, WasteCategory } from "../lib/types";
+import { LiveLocationButton } from "./LiveLocationButton";
 
 const UNITS: Unit[] = ["kg", "tonne", "piece", "litre"];
 
@@ -26,8 +27,11 @@ export function ListingForm({ initial, lockCategory, submitLabel, busy, onSubmit
     unit: initial?.unit ?? "kg",
     material_condition: initial?.material_condition ?? "",
     location: initial?.location ?? "",
+    latitude: initial?.latitude ?? null,
+    longitude: initial?.longitude ?? null,
     expected_price: initial?.expected_price ?? "",
   });
+  const [locError, setLocError] = useState<string | null>(null);
   const set = <K extends keyof ListingInput>(k: K, value: ListingInput[K]) => setV((s) => ({ ...s, [k]: value }));
 
   const submit = (e: FormEvent) => {
@@ -82,8 +86,19 @@ export function ListingForm({ initial, lockCategory, submitLabel, busy, onSubmit
 
       <label className="field">
         <span>Location *</span>
-        <input required minLength={2} maxLength={200} value={v.location} placeholder="Village / town, district, state"
-          onChange={(e) => set("location", e.target.value)} />
+        <div className="input-group-geo">
+          <input required minLength={2} maxLength={200} value={v.location} placeholder="Village / town, district, state"
+            onChange={(e) => { setLocError(null); set("location", e.target.value); }} />
+          <LiveLocationButton
+            active={Boolean(v.latitude && v.longitude)}
+            onLocated={(res) => {
+              setLocError(null);
+              setV((s) => ({ ...s, location: res.label, latitude: res.latitude, longitude: res.longitude }));
+            }}
+            onError={setLocError}
+          />
+        </div>
+        {locError && <small className="field-error">{locError}</small>}
       </label>
 
       <label className="field">

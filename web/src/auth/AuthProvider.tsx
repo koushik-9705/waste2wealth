@@ -23,17 +23,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profileError, setProfileError] = useState<string | null>(null);
 
   const lastUserId = useRef<string | null>(null);
+  const needsProfileReload = useRef(false);
 
   const loadProfile = useCallback(async (s: Session | null) => {
     lastUserId.current = s?.user.id ?? null;
     if (!s) {
+      needsProfileReload.current = false;
       setProfile(null);
+      setProfileError(null);
       return;
     }
+    setProfileError(null);
     try {
       setProfile(await api.getMyProfile());
+      needsProfileReload.current = false;
       setProfileError(null);
     } catch (e) {
+      needsProfileReload.current = true;
       setProfile(null);
       setProfileError(e instanceof Error ? e.message : "Could not load your profile");
     }
@@ -55,9 +61,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       setSession(s);
-      // Token refreshes don't change the profile; only reload on sign-in/out.
-      // (The initial session is handled by getSession above.)
-      if (event === "SIGNED_OUT" || event === "USER_UPDATED" || (event === "SIGNED_IN" && s?.user.id !== lastUserId.current)) {
+      // Reload on sign-in/out/user update, or when a previous profile fetch failed before token refresh.
+      if (
+        event === "SIGNED_OUT" ||
+        event === "USER_UPDATED" ||
+        (event === "SIGNED_IN" && (s?.user.id !== lastUserId.current || needsProfileReload.current)) ||
+        (event === "TOKEN_REFRESHED" && needsProfileReload.current)
+      ) {
         // Defer so we don't call Supabase inside its own callback.
         setTimeout(() => void loadProfile(s), 0);
       }
@@ -70,8 +80,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     profile,
     loading,
     profileError,
-    refreshProfile: () => loadProfile(session),
+    refreshProfile: async () => {
+      const { data } = await supabase.auth.getSession();
+      await loadProfile(data.session ?? session);
+    },
     signOut: async () => {
+      lastUserId.current = null;
+      needsProfileReload.current = false;
+      setProfile(null);
+      setProfileError(null);
       await supabase.auth.signOut();
     },
   };

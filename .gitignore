@@ -29,3 +29,7 @@ Thumbs.db
 
 # TypeScript build cache
 *.tsbuildinfo
+
+# Local SQLite runtime stores (OTP hashes, local industries, reports)
+backend/data/
+*.db

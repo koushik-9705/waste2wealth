@@ -26,8 +26,23 @@ class Settings(BaseSettings):
     supabase_service_role_key: str = ""
     gemini_api_key: str = ""
 
+    # Optional outbound email configuration for app-sent signup verification codes.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_from_name: str = "Waste2Wealth"
+    resend_api_key: str = ""
+
     # Comma-separated list of allowed browser origins for the web app.
     cors_origins: str = Field(default="http://localhost:5173,http://127.0.0.1:5173")
+
+    @property
+    def has_app_mailer(self) -> bool:
+        has_smtp = bool(self.smtp_host.strip() and self.smtp_user.strip() and self.smtp_password.strip())
+        has_resend = bool(self.resend_api_key.strip() and self.smtp_from_email.strip())
+        return has_smtp or has_resend
 
     @property
     def supabase_issuer(self) -> str:

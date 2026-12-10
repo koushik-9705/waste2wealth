@@ -9,10 +9,12 @@ from app.api.dependencies.auth import (
     get_listing_service,
     require_roles,
 )
+from app.core.exceptions import ForbiddenError
 from app.schemas.common import ApiResponse, Page, ok
-from app.schemas.listing import ListingCreate, ListingFilters, ListingOut, ListingUpdate
+from app.schemas.listing import ListingCreate, ListingFilters, ListingOut, ListingReportIn, ListingUpdate
 from app.schemas.profile import ProfileOut
 from app.services.listing_service import MAX_IMAGE_BYTES, ListingService
+from app.services.report_store import create_report
 
 router = APIRouter(prefix="/listings", tags=["listings"])
 
@@ -86,3 +88,16 @@ def delete_listing_image(
     path: str = Query(..., description="Image path as returned in images[].path"),
 ) -> ApiResponse[ListingOut]:
     return ok(service.remove_image(str(listing_id), path), "Image removed")
+
+
+@router.post("/{listing_id}/report", response_model=ApiResponse[dict], status_code=status.HTTP_201_CREATED)
+def report_listing(
+    listing_id: UUID,
+    body: ListingReportIn,
+    service: Service,
+) -> ApiResponse[dict]:
+    listing = service.get(str(listing_id))
+    if listing.is_owner:
+        raise ForbiddenError("You cannot report your own listing")
+    report = create_report(str(listing_id), service.user_id, body.reason, body.details)
+    return ok(report, "Listing reported for admin review")

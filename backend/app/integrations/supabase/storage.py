@@ -25,6 +25,7 @@ from app.integrations.supabase.client import admin_client
 logger = logging.getLogger(__name__)
 
 LISTING_IMAGES_BUCKET = "waste-listing-images"
+VERIFICATION_DOCS_BUCKET = "partner-verification-documents"
 SIGNED_URL_TTL_SECONDS = 3600
 MIN_REMAINING_SECONDS = 600
 
@@ -32,6 +33,11 @@ MIN_REMAINING_SECONDS = 600
 class ImageStorage(Protocol):
     def upload(self, path: str, content: bytes, content_type: str) -> None: ...
     def remove(self, paths: list[str]) -> None: ...
+    def signed_urls(self, paths: list[str]) -> dict[str, str]: ...
+
+
+class DocumentStorage(Protocol):
+    def upload(self, path: str, content: bytes, content_type: str) -> None: ...
     def signed_urls(self, paths: list[str]) -> dict[str, str]: ...
 
 
@@ -68,17 +74,19 @@ class SignedUrlCache:
 signed_url_cache = SignedUrlCache()
 
 
-class SupabaseImageStorage:
+class _BaseBucketStorage:
+    bucket_name: str = ""
+
     def __init__(self, access_token: str, cache: SignedUrlCache = signed_url_cache):
         settings = get_settings()
         self._cache = cache
         self._user_bucket = SyncStorageClient(
-            f"{settings.supabase_url.rstrip('/')}/storage/v1",
+            f"{settings.supabase_url.rstrip('/')}/storage/v1/",
             headers={
                 "apikey": settings.supabase_anon_key,
                 "Authorization": f"Bearer {access_token}",
             },
-        ).from_(LISTING_IMAGES_BUCKET)
+        ).from_(self.bucket_name)
 
     def upload(self, path: str, content: bytes, content_type: str) -> None:
         self._user_bucket.upload(path, content, {"content-type": content_type, "upsert": "false"})
@@ -86,26 +94,36 @@ class SupabaseImageStorage:
     def remove(self, paths: list[str]) -> None:
         if paths:
             self._user_bucket.remove(paths)
-            self._cache.forget(paths)
+            self._cache.forget([f"{self.bucket_name}:{p}" for p in paths])
 
     def signed_urls(self, paths: list[str]) -> dict[str, str]:
         if not paths:
             return {}
-        found = self._cache.get_many(paths)
+        cache_keys = [f"{self.bucket_name}:{p}" for p in paths]
+        found_keys = self._cache.get_many(cache_keys)
+        found = {p: found_keys[f"{self.bucket_name}:{p}"] for p in paths if f"{self.bucket_name}:{p}" in found_keys}
         missing = [p for p in dict.fromkeys(paths) if p not in found]
         if not missing:
             return found
         try:
-            results = admin_client().storage.from_(LISTING_IMAGES_BUCKET).create_signed_urls(
+            results = admin_client().storage.from_(self.bucket_name).create_signed_urls(
                 missing, SIGNED_URL_TTL_SECONDS
             )
-        except Exception:  # images are optional - never fail the whole request
-            logger.exception("Could not sign listing image URLs")
+        except Exception:  # optional media - never fail the whole request
+            logger.exception("Could not sign storage URLs in %s", self.bucket_name)
             return found
         fresh = {
             r["path"]: (r.get("signedURL") or r.get("signedUrl"))
             for r in results
             if not r.get("error") and (r.get("signedURL") or r.get("signedUrl"))
         }
-        self._cache.put_many(fresh)
+        self._cache.put_many({f"{self.bucket_name}:{p}": url for p, url in fresh.items()})
         return {**found, **fresh}
+
+
+class SupabaseImageStorage(_BaseBucketStorage):
+    bucket_name = LISTING_IMAGES_BUCKET
+
+
+class SupabaseDocumentStorage(_BaseBucketStorage):
+    bucket_name = VERIFICATION_DOCS_BUCKET

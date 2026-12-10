@@ -1,9 +1,12 @@
 import { useState, type FormEvent } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
+import { api } from "../lib/api";
 import { friendlyAuthError, supabase } from "../lib/supabase";
 import { useAuth } from "../auth/AuthProvider";
 import { Alert } from "../components/ui";
 import { BrandMark, Icon } from "../components/Icon";
+import { EmailCodeConfirm } from "../components/EmailCodeConfirm";
+import { LiveLocationButton } from "../components/LiveLocationButton";
 
 /** Green illustrated side panel shared by the sign-in and sign-up pages. */
 export function AuthAside({ title, text }: { title: string; text: string }) {
@@ -30,12 +33,22 @@ export function AuthAside({ title, text }: { title: string; text: string }) {
 }
 
 export function SignupPage() {
-  const { session } = useAuth();
+  const { session, refreshProfile } = useAuth();
+  const navigate = useNavigate();
   const [fullName, setFullName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [organizationName, setOrganizationName] = useState("");
+  const [address, setAddress] = useState("");
+  const [city, setCity] = useState("");
+  const [stateName, setStateName] = useState("");
+  const [pincode, setPincode] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [checkEmail, setCheckEmail] = useState(false);
+  const [locNotice, setLocNotice] = useState<string | null>(null);
+  const [checkCode, setCheckCode] = useState(false);
+  const [otpProvider, setOtpProvider] = useState<"app_otp" | "supabase_otp">("supabase_otp");
   const [busy, setBusy] = useState(false);
 
   if (session) return <Navigate to="/dashboard" replace />;
@@ -44,15 +57,56 @@ export function SignupPage() {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    // full_name is read by the handle_new_user trigger to create the profile.
+    setLocNotice(null);
+
+    const cleanedPin = pincode.trim();
+    if (cleanedPin && !/^\d{6}$/.test(cleanedPin)) {
+      setBusy(false);
+      return setError("PIN code must be 6 digits.");
+    }
+
+    const profileDetails = {
+      full_name: fullName.trim(),
+      phone: phone.trim() || undefined,
+      organization_name: organizationName.trim() || undefined,
+      address: address.trim() || undefined,
+      city: city.trim() || undefined,
+      state: stateName.trim() || undefined,
+      pincode: cleanedPin || undefined,
+    };
+
+    // Profile metadata is synced on signup and populated into public.profiles by handle_new_user.
     try {
+      const trimmedEmail = email.trim();
+      const prep = await api
+        .sendSignupCode({ ...profileDetails, email: trimmedEmail, password })
+        .catch((err) => {
+          // If backend returned a validation/conflict/delivery error, rethrow it; only fallback on network outage.
+          if (err && typeof err === "object" && "status" in err && (err as { status: number }).status > 0) {
+            throw err;
+          }
+          return { mode: "supabase_otp" as const, email: trimmedEmail, expires_in_seconds: 600 };
+        });
+
+      if (prep.mode === "app_otp") {
+        setOtpProvider("app_otp");
+        setCheckCode(true);
+        return;
+      }
+
       const { data, error } = await supabase.auth.signUp({
-        email: email.trim(),
+        email: trimmedEmail,
         password,
-        options: { data: { full_name: fullName.trim() }, emailRedirectTo: `${window.location.origin}/login` },
+        options: { data: profileDetails, emailRedirectTo: `${window.location.origin}/dashboard` },
       });
       if (error) return setError(friendlyAuthError(error.message));
-      if (!data.session) setCheckEmail(true); // email confirmation is enabled
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        return setError(
+          "An account with this email already exists, so no new confirmation code was sent. Sign in instead (or delete your existing account in Profile first if testing fresh signup).",
+        );
+      }
+      setOtpProvider("supabase_otp");
+      if (!data.session) setCheckCode(true); // email confirmation is enabled
     } catch (err) {
       setError(friendlyAuthError(err instanceof Error ? err.message : String(err)));
     } finally {
@@ -62,38 +116,195 @@ export function SignupPage() {
 
   return (
     <div className="auth-wrap">
-      <div className="auth-split card">
+      <div className="auth-split auth-split-wide card">
         <AuthAside title="Join the circular economy" text="Farmers, households and recyclers working together to turn waste into value." />
         <div className="auth-form">
-          {checkEmail ? (
-            <>
-              <h1>Check your email</h1>
-              <Alert kind="success">
-                We sent a confirmation link to <strong>{email}</strong>. Open it, then sign in.
-              </Alert>
-              <Link to="/login" className="btn btn-primary btn-block">Go to sign in</Link>
-            </>
+          {checkCode ? (
+            <EmailCodeConfirm
+              email={email}
+              provider={otpProvider}
+              fullName={fullName}
+              password={password}
+              onVerified={async () => {
+                await refreshProfile().catch(() => {});
+                navigate("/dashboard", { replace: true });
+              }}
+              onBack={() => setCheckCode(false)}
+            />
           ) : (
             <>
               <h1>Create your account</h1>
-              <p className="muted small">New accounts can list waste right away. Partner (buyer/recycler) accounts are set up after verification.</p>
+              <p className="muted small">Complete your profile details once — one account lets you both buy and sell waste.</p>
               {error && <Alert>{error}</Alert>}
-              <form className="form" onSubmit={submit}>
+              {locNotice && <Alert kind="success">{locNotice}</Alert>}
+              <form className="form" method="POST" onSubmit={submit}>
+                <div className="field-row">
+                  <label className="field">
+                    <span>Full name *</span>
+                    <input
+                      id="signup-name"
+                      name="full_name"
+                      required
+                      minLength={2}
+                      maxLength={120}
+                      autoComplete="name"
+                      placeholder="Your full name"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Phone number *</span>
+                    <input
+                      id="signup-phone"
+                      name="phone"
+                      type="tel"
+                      required
+                      minLength={7}
+                      maxLength={20}
+                      autoComplete="tel"
+                      placeholder="e.g. 9876543210"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                    />
+                  </label>
+                </div>
+
                 <label className="field">
-                  <span>Full name</span>
-                  <input required minLength={2} maxLength={120} autoComplete="name" placeholder="Your full name" value={fullName}
-                    onChange={(e) => setFullName(e.target.value)} />
+                  <span>Organization / Farm / Company (optional)</span>
+                  <input
+                    id="signup-org"
+                    name="organization_name"
+                    maxLength={200}
+                    autoComplete="organization"
+                    placeholder="e.g. Green Agro Farms or EcoScrap Traders"
+                    value={organizationName}
+                    onChange={(e) => setOrganizationName(e.target.value)}
+                  />
                 </label>
+
+                <div className="panel-head" style={{ marginTop: 4 }}>
+                  <span className="small"><strong>Address &amp; Location</strong></span>
+                  <LiveLocationButton
+                    label="Use live location"
+                    onLocated={(res) => {
+                      if (res.address) setAddress(res.address);
+                      if (res.city) setCity(res.city);
+                      if (res.state) setStateName(res.state);
+                      if (res.pincode) setPincode(res.pincode);
+                      setLocNotice(`Detected location: ${res.label}`);
+                    }}
+                    onError={(msg) => setError(msg)}
+                  />
+                </div>
+
                 <label className="field">
-                  <span>Email</span>
-                  <input type="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+                  <span>Address *</span>
+                  <input
+                    id="signup-address"
+                    name="address"
+                    required
+                    minLength={3}
+                    maxLength={500}
+                    autoComplete="street-address"
+                    placeholder="House / street / village / area"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                  />
                 </label>
-                <label className="field">
-                  <span>Password</span>
-                  <input type="password" autoComplete="new-password" required minLength={8} placeholder="At least 8 characters" value={password}
-                    onChange={(e) => setPassword(e.target.value)} />
-                </label>
-                <button className="btn btn-primary btn-block" disabled={busy}>{busy ? "Creating account…" : "Create account"}</button>
+
+                <div className="field-row">
+                  <label className="field">
+                    <span>City / District *</span>
+                    <input
+                      id="signup-city"
+                      name="city"
+                      required
+                      minLength={2}
+                      maxLength={100}
+                      autoComplete="address-level2"
+                      placeholder="e.g. Ballari"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>State *</span>
+                    <input
+                      id="signup-state"
+                      name="state"
+                      required
+                      minLength={2}
+                      maxLength={100}
+                      autoComplete="address-level1"
+                      placeholder="e.g. Karnataka"
+                      value={stateName}
+                      onChange={(e) => setStateName(e.target.value)}
+                    />
+                  </label>
+                </div>
+
+                <div className="field-row">
+                  <label className="field">
+                    <span>PIN code (6 digits) *</span>
+                    <input
+                      id="signup-pincode"
+                      name="pincode"
+                      required
+                      pattern="\d{6}"
+                      inputMode="numeric"
+                      maxLength={6}
+                      autoComplete="postal-code"
+                      placeholder="583101"
+                      value={pincode}
+                      onChange={(e) => setPincode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Email *</span>
+                    <input
+                      id="signup-email"
+                      name="email"
+                      type="email"
+                      autoComplete="username"
+                      spellCheck={false}
+                      required
+                      placeholder="you@example.com"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </label>
+                </div>
+
+                <div className="field">
+                  <label htmlFor="signup-password">Password *</label>
+                  <span className="muted small">At least 8 characters</span>
+                  <div className="pw-wrap">
+                    <input
+                      id="signup-password"
+                      name="new-password"
+                      type={showPw ? "text" : "password"}
+                      autoComplete="new-password"
+                      enterKeyHint="done"
+                      required
+                      minLength={8}
+                      placeholder="Create a strong password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm pw-toggle"
+                      aria-pressed={showPw}
+                      onClick={() => setShowPw((s) => !s)}
+                    >
+                      {showPw ? "Hide" : "Show"}
+                    </button>
+                  </div>
+                </div>
+                <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
+                  {busy ? "Sending verification code…" : "Create account & Verify Email"}
+                </button>
               </form>
               <p className="muted small center">Already have an account? <Link to="/login">Sign in</Link></p>
             </>

@@ -23,3 +23,12 @@ def update_my_profile(
     service: ProfileService = Depends(get_profile_service),
 ) -> ApiResponse[ProfileOut]:
     return ok(service.update_profile(user.id, changes), "Profile updated")
+
+
+@router.delete("/me", response_model=ApiResponse[None])
+def delete_my_account(
+    user: CurrentUser = Depends(get_current_user),
+    service: ProfileService = Depends(get_profile_service),
+) -> ApiResponse[None]:
+    service.delete_account(user.id)
+    return ok(None, "Account deleted")

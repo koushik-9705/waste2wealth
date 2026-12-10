@@ -8,6 +8,7 @@ import { Icon, type IconName } from "../components/Icon";
 import { MaterialArt } from "../components/widgets";
 import { categoryLabel, formatPrice, formatQuantity } from "../lib/format";
 import { MAX_IMAGES } from "../components/ImagePicker";
+import { LiveLocationButton } from "../components/LiveLocationButton";
 
 const UNITS: Unit[] = ["kg", "tonne", "piece", "litre"];
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -24,28 +25,34 @@ const PRESETS: Record<WasteCategory, { label: string; icon: IconName }[]> = {
     { label: "Sugarcane Bagasse", icon: "leaf" }, { label: "Organic", icon: "recycle" },
   ],
   electronic: [
-    { label: "Plastic", icon: "recycle" }, { label: "Old Laptops", icon: "box" }, { label: "Mobile Phones", icon: "phone" },
-    { label: "Circuit Boards", icon: "dashboard" }, { label: "Metal", icon: "settings" },
+    { label: "Old Laptops", icon: "box" }, { label: "Mobile Phones", icon: "phone" },
+    { label: "Circuit Boards", icon: "dashboard" }, { label: "Printers", icon: "settings" }, { label: "Cables & Chargers", icon: "recycle" },
   ],
 };
 
 const STEPS = ["Basic Details", "Add Photos", "Review"];
 
 export function NewListingPage() {
-  const { profile } = useAuth();
+  const { profile, refreshProfile } = useAuth();
   const navigate = useNavigate();
   const [step, setStep] = useState(0);
   const [v, setV] = useState<ListingInput>({
     waste_category: "agricultural", material_name: "", description: "", quantity: "", unit: "kg",
     material_condition: "", location: profile?.city ? `${profile.city}${profile.state ? `, ${profile.state}` : ""}` : "", expected_price: "",
   });
+  const [contactPhone, setContactPhone] = useState(profile?.phone ?? "");
   const [files, setFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [locError, setLocError] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    if (profile?.phone) setContactPhone((p) => p || profile.phone || "");
+  }, [profile?.phone]);
 
   useEffect(() => {
     const urls = files.map((f) => URL.createObjectURL(f));
@@ -76,6 +83,15 @@ export function NewListingPage() {
     setBusy(true);
     setError(null);
     try {
+      const cleanedPhone = contactPhone.trim();
+      if (cleanedPhone && cleanedPhone !== (profile?.phone ?? "")) {
+        try {
+          await api.updateMyProfile({ phone: cleanedPhone });
+          void refreshProfile();
+        } catch {
+          // Non-blocking: still publish the listing if profile phone sync fails.
+        }
+      }
       const listing = await api.createListing({
         ...v,
         material_name: v.material_name.trim(),
@@ -178,16 +194,47 @@ export function NewListingPage() {
               </label>
               <label className="field">
                 <span>Location</span>
-                <input maxLength={200} placeholder="Village / town, district, state" value={v.location}
-                  onChange={(e) => set("location", e.target.value)} />
+                <div className="input-group-geo">
+                  <input maxLength={200} placeholder="Village / town, district, state" value={v.location}
+                    onChange={(e) => { setLocError(null); set("location", e.target.value); }} />
+                  <LiveLocationButton
+                    active={Boolean(v.latitude && v.longitude)}
+                    onLocated={(res) => {
+                      setLocError(null);
+                      setV((s) => ({
+                        ...s,
+                        location: res.label,
+                        latitude: res.latitude,
+                        longitude: res.longitude,
+                      }));
+                    }}
+                    onError={setLocError}
+                  />
+                </div>
+                {v.latitude && v.longitude && (
+                  <small className="muted">GPS coordinates attached ({v.latitude}, {v.longitude})</small>
+                )}
+                {locError && <small className="field-error">{locError}</small>}
               </label>
             </div>
 
-            <label className="field">
-              <span>Description (optional)</span>
-              <textarea rows={3} maxLength={2000} placeholder="How it's stored, when it can be collected…" value={v.description ?? ""}
-                onChange={(e) => set("description", e.target.value)} />
-            </label>
+            <div className="field-row">
+              <label className="field">
+                <span>Your phone number (for buyers to call you)</span>
+                <input
+                  type="tel"
+                  maxLength={20}
+                  placeholder="e.g. 9876543210"
+                  value={contactPhone}
+                  onChange={(e) => setContactPhone(e.target.value)}
+                />
+              </label>
+              <label className="field">
+                <span>Description (optional)</span>
+                <textarea rows={2} maxLength={2000} placeholder="How it's stored, when it can be collected…" value={v.description ?? ""}
+                  onChange={(e) => set("description", e.target.value)} />
+              </label>
+            </div>
           </div>
         )}
 

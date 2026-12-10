@@ -15,6 +15,7 @@ from decimal import Decimal
 from postgrest.exceptions import APIError
 
 from app.core.exceptions import AppError, ConflictError, ForbiddenError, NotFoundError
+from app.integrations.supabase.client import admin_client
 from app.integrations.supabase.storage import ImageStorage
 from app.repositories.listing_repository import ListingRepository
 from app.schemas.common import Page
@@ -52,19 +53,50 @@ class ListingService:
         self.storage = storage
         self.user_id = user_id
 
+    def _owner_summaries(self, owner_ids: list[str]) -> dict[str, dict]:
+        ids = list(dict.fromkeys(owner_ids))
+        if not ids:
+            return {}
+        try:
+            res = (
+                admin_client()
+                .table("profiles")
+                .select("user_id,full_name,organization_name,city,phone")
+                .in_("user_id", ids)
+                .execute()
+            )
+            return {r["user_id"]: r for r in (res.data or [])}
+        except Exception:
+            return {}
+
     # ---------- reads ----------
     def _to_out(self, rows: list[dict]) -> list[ListingOut]:
         paths = [p for row in rows for p in (row.get("image_urls") or [])]
         urls = self.storage.signed_urls(paths)
+        owners = self._owner_summaries([row["owner_id"] for row in rows])
         out = []
         for row in rows:
             images = [ListingImage(path=p, url=urls.get(p)) for p in (row.get("image_urls") or [])]
             data = {k: v for k, v in row.items() if k != "image_urls"}
-            out.append(ListingOut(**data, images=images, is_owner=row["owner_id"] == self.user_id))
+            owner = owners.get(row["owner_id"], {})
+            out.append(
+                ListingOut(
+                    **data,
+                    owner_name=owner.get("full_name"),
+                    owner_organization=owner.get("organization_name"),
+                    owner_city=owner.get("city"),
+                    owner_phone=owner.get("phone"),
+                    images=images,
+                    is_owner=row["owner_id"] == self.user_id,
+                )
+            )
         return out
 
     def search(self, filters: ListingFilters, mine: bool = False) -> Page[ListingOut]:
-        rows, total = self.repo.search(filters, owner_id=self.user_id if mine else None)
+        if not mine and getattr(filters, "exclude_mine", False):
+            rows, total = self.repo.search(filters, owner_id=None, exclude_owner_id=self.user_id)
+        else:
+            rows, total = self.repo.search(filters, owner_id=self.user_id if mine else None)
         return Page.build(self._to_out(rows), filters.page, filters.page_size, total)
 
     def _get_row(self, listing_id: str) -> dict:

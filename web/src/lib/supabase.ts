@@ -33,7 +33,13 @@ export function friendlyAuthError(message: string): string {
     return "Can't reach Supabase. Check your internet connection, turn off ad/tracker blockers for this site, and make sure VITE_SUPABASE_URL in web/.env.local is correct.";
   }
   if (message === "Email not confirmed") {
-    return "Please confirm your email first - check your inbox for the link.";
+    return "Please confirm your email first — enter your confirmation code or resend a new one below.";
+  }
+  if (/token has expired or is invalid|invalid.*otp/i.test(message)) {
+    return "That confirmation code is invalid or has expired. Click Resend code to get a new one.";
+  }
+  if (/rate limit|too many requests|over_email_send_rate_limit/i.test(message)) {
+    return "Email rate limit reached (Supabase's default mailer allows 2 emails/hour). Wait a bit, configure Custom SMTP in Supabase, or use the confirmation link if already sent.";
   }
   if (message === "Invalid login credentials") {
     return "Wrong email or password.";
